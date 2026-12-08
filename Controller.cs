@@ -6,9 +6,12 @@ using Shared.Models.Base;
 using Shared.Models.Templates;
 using Shared.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
@@ -17,99 +20,91 @@ namespace PidTorClient;
 
 public class PiTorClient : BaseOnlineController
 {
-    private static readonly HashSet<string> AllVoices = new()
+    private static readonly Regex RxQuality2160 = new(@"2160p|(4k|uhd)( |\]|,|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxQuality1080 = new(@"1080p", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxQuality720 = new(@"720p", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex RxHdr10 = new(@"\bHDR10", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // «HDRip» — это тип рипа, а не HDR: после HDR не должно идти буквы
+    private static readonly Regex RxHdr = new(@"\bHDR\d*\+?(?![A-Za-z])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxDolby = new(@"Dolby\s*Vision|\bDoVi\b|\bDV\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxHevc = new(@"HEVC|H\.?265|x265", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxBit10 = new(@"10[- ]?bit", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxDigits = new(@"\d+", RegexOptions.Compiled);
+    private static readonly Regex RxExplicitRes = new(@"(?<!\d)(2160|1080|720|576|480|360)p", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Качество раздачи: сначала значение из выдачи JacRed (info.quality), если его нет — по названию.
+    /// null — качество неизвестно или ниже 720p (такие раздачи показываются только при forceAll).
+    /// </summary>
+    private static string DetectQuality(string name, object jacQuality)
     {
-        "Movie Dubbing", "Bravo Records", "Ozz", "Laci", "Kerob", "LE-Production",  "Parovoz Production", "Paradox", "Omskbird", "LostFilm", "Причудики", "BaibaKo", "NewStudio", "AlexFilm", "FocusStudio", "Gears Media", "Jaskier", "ViruseProject",
-        "Кубик в Кубе", "IdeaFilm", "Sunshine Studio", "Ozz.tv", "Hamster Studio", "Сербин", "To4ka", "Кравец", "Victory-Films", "SNK-TV", "GladiolusTV", "Jetvis Studio", "ApofysTeam", "ColdFilm",
-        "Agatha Studdio", "KinoView", "Jimmy J.", "Shadow Dub Project", "Amedia", "Red Media", "Selena International", "Гоблин", "Universal Russia", "Kiitos", "Paramount Comedy", "Кураж-Бамбей",
-        "Студия Пиратского Дубляжа", "Чадов", "Карповский", "RecentFilms", "Первый канал", "Alternative Production", "NEON Studio", "Колобок", "Дольский", "Синема УС", "Гаврилов", "Живов", "SDI Media",
-        "Алексеев", "GreenРай Studio", "Михалев", "Есарев", "Визгунов", "Либергал", "Кузнецов", "Санаев", "ДТВ", "Дохалов", "Sunshine Studio", "Горчаков", "LevshaFilm", "CasStudio", "Володарский",
-        "ColdFilm", "Шварко", "Карцев", "ETV+", "ВГТРК", "Gravi-TV", "1001cinema", "Zone Vision Studio", "Хихикающий доктор", "Murzilka", "turok1990", "FOX", "STEPonee", "Elrom", "Колобок", "HighHopes",
-        "SoftBox", "GreenРай Studio", "NovaFilm", "Четыре в квадрате", "Greb&Creative", "MUZOBOZ", "ZM-Show", "RecentFilms", "Kerems13", "Hamster Studio", "New Dream Media", "Игмар", "Котов", "DeadLine Studio",
-        "Jetvis Studio", "РенТВ", "Андрей Питерский", "Fox Life", "Рыбин", "Trdlo.studio", "Studio Victory Аsia", "Ozeon", "НТВ", "CP Digital", "AniLibria", "STEPonee", "Levelin", "FanStudio", "Cmert",
-        "Интерфильм", "SunshineStudio", "Kulzvuk Studio", "Кашкин", "Вартан Дохалов", "Немахов", "Sedorelli", "СТС", "Яроцкий", "ICG", "ТВЦ", "Штейн", "AzOnFilm", "SorzTeam", "Гаевский", "Мудров",
-        "Воробьев Сергей", "Студия Райдо", "DeeAFilm Studio", "zamez", "ViruseProject", "Иванов", "STEPonee", "РенТВ", "СВ-Дубль", "BadBajo", "Комедия ТВ", "Мастер Тэйп", "5-й канал СПб", "SDI Media",
-        "Гланц", "Ох! Студия", "СВ-Кадр", "2x2", "Котова", "Позитив", "RusFilm", "Назаров", "XDUB Dorama", "Реальный перевод", "Kansai", "Sound-Group", "Николай Дроздов", "ZEE TV", "Ozz.tv", "MTV",
-        "Сыендук", "GoldTeam", "Белов", "Dream Records", "Яковлев", "Vano", "SilverSnow", "Lord32x", "Filiza Studio", "Sony Sci-Fi", "Flux-Team", "NewStation", "XDUB Dorama", "Hamster Studio", "Dream Records",
-        "DexterTV", "ColdFilm", "Good People", "RusFilm", "Levelin", "AniDUB", "SHIZA Project", "AniLibria.TV", "StudioBand", "AniMedia", "Kansai", "Onibaku", "JWA Project", "MC Entertainment", "Oni", "Jade",
-        "Ancord", "ANIvoice", "Nika Lenina", "Bars MacAdams", "JAM", "Anika", "Berial", "Kobayashi", "Cuba77", "RiZZ_fisher", "OSLIKt", "Lupin", "Ryc99", "Nazel & Freya", "Trina_D", "JeFerSon", "Vulpes Vulpes",
-        "Hamster", "KinoGolos", "Fox Crime", "Денис Шадинский", "AniFilm", "Rain Death", "LostFilm", "New Records", "Ancord", "Первый ТВЧ", "RG.Paravozik", "Profix Media", "Tycoon", "RealFake",
-        "HDrezka", "Jimmy J.", "AlexFilm", "Discovery", "Viasat History", "AniMedia", "JAM", "HiWayGrope", "Ancord", "СВ-Дубль", "Tycoon", "SHIZA Project", "GREEN TEA", "STEPonee", "AlphaProject",
-        "AnimeReactor", "Animegroup", "Shachiburi", "Persona99", "3df voice", "CactusTeam", "AniMaunt", "AniMedia", "AnimeReactor", "ShinkaDan", "Jaskier", "ShowJet", "RAIM", "RusFilm", "Victory-Films",
-        "АрхиТеатр", "Project Web Mania", "ko136", "КураСгречей", "AMS", "СВ-Студия", "Храм Дорам ТВ", "TurkStar", "Медведев", "Рябов", "BukeDub", "FilmGate", "FilmsClub", "Sony Turbo", "ТВЦ", "AXN Sci-Fi",
-        "NovaFilm", "DIVA Universal", "Курдов", "Неоклассика", "fiendover", "SomeWax", "Логинофф", "Cartoon Network", "Sony Turbo", "Loginoff", "CrezaStudio", "Воротилин", "LakeFilms", "Andy", "CP Digital",
-        "XDUB Dorama + Колобок", "SDI Media", "KosharaSerials", "Екатеринбург Арт", "Julia Prosenuk", "АРК-ТВ Studio", "Т.О Друзей", "Anifilm", "Animedub", "AlphaProject", "Paramount Channel", "Кириллица",
-        "AniPLague", "Видеосервис", "JoyStudio", "HighHopes", "TVShows", "AniFilm", "GostFilm", "West Video", "Формат AB", "Film Prestige", "West Video", "Екатеринбург Арт", "SovetRomantica", "РуФилмс",
-        "AveBrasil", "Greb&Creative", "BTI Studios", "Пифагор", "Eurochannel", "NewStudio", "Кармен Видео", "Кошкин", "Кравец", "Rainbow World", "Воротилин", "Варус-Видео", "ClubFATE", "HiWay Grope",
-        "Banyan Studio", "Mallorn Studio", "Asian Miracle Group", "Эй Би Видео", "AniStar", "Korean Craze", "LakeFilms", "Невафильм", "Hallmark", "Netflix", "Mallorn Studio", "Sony Channel", "East Dream",
-        "Bonsai Studio", "Lucky Production", "Octopus", "TUMBLER Studio", "CrazyCatStudio", "Amber", "Train Studio", "Анастасия Гайдаржи", "Мадлен Дюваль", "Fox Life", "Sound Film", "Cowabunga Studio", "Фильмэкспорт",
-        "VO-Production", "Sound Film", "Nickelodeon", "MixFilm", "GreenРай Studio", "Sound-Group", "Back Board Cinema", "Кирилл Сагач", "Bonsai Studio", "Stevie", "OnisFilms", "MaxMeister", "Syfy Universal",
-        "TUMBLER Studio", "NewStation", "Neo-Sound", "Муравский", "IdeaFilm", "Рутилов", "Тимофеев", "Лагута", "Дьяконов", "Zone Vision Studio", "Onibaku", "AniMaunt", "Voice Project", "AniStar", "Пифагор",
-        "VoicePower", "StudioFilms", "Elysium", "AniStar", "BeniAffet", "Selena International", "Paul Bunyan", "CoralMedia", "Кондор", "Игмар", "ViP Premiere", "FireDub", "AveTurk", "Sony Sci-Fi", "Янкелевич",
-        "Киреев", "Багичев", "2x2", "Лексикон", "Нота", "Arisu", "Superbit", "AveDorama", "VideoBIZ", "Киномания", "DDV", "Alternative Production", "WestFilm", "Анастасия Гайдаржи + Андрей Юрченко", "Киномания",
-        "Agatha Studdio", "GreenРай Studio", "VSI Moscow", "Horizon Studio", "Flarrow Films", "Amazing Dubbing", "Asian Miracle Group", "Видеопродакшн", "VGM Studio", "FocusX", "CBS Drama", "NovaFilm", "Novamedia",
-        "East Dream", "Дасевич", "Анатолий Гусев", "Twister", "Морозов", "NewComers", "kubik&ko", "DeMon", "Анатолий Ашмарин", "Inter Video", "Пронин", "AMC", "Велес", "Volume-6 Studio", "Хоррор Мэйкер",
-        "Ghostface", "Sephiroth", "Акира", "Деваль Видео", "RussianGuy27", "neko64", "Shaman", "Franek Monk", "Ворон", "Andre1288", "Selena International", "GalVid", "Другое кино", "Студия NLS", "Sam2007",
-        "HaseRiLLoPaW", "Севастьянов", "D.I.M.", "Марченко", "Журавлев", "Н-Кино", "Lazer Video", "SesDizi", "Red Media", "Рудой", "Товбин", "Сергей Дидок", "Хуан Рохас", "binjak", "Карусель", "Lizard Cinema",
-        "Варус-Видео", "Акцент", "RG.Paravozik", "Max Nabokov", "Barin101", "Васька Куролесов", "Фортуна-Фильм", "Amalgama", "AnyFilm", "Студия Райдо", "Козлов", "Zoomvision Studio", "Пифагор", "Urasiko",
-        "VIP Serial HD", "НСТ", "Кинолюкс", "Project Web Mania", "Завгородний", "AB-Video", "Twister", "Universal Channel", "Wakanim", "SnowRecords", "С.Р.И", "Старый Бильбо", "Ozz.tv", "Mystery Film", "РенТВ",
-        "Латышев", "Ващенко", "Лайко", "Сонотек", "Psychotronic", "DIVA Universal", "Gremlin Creative Studio", "Нева-1", "Максим Жолобов", "Good People", "Мобильное телевидение", "Lazer Video",
-        "IVI", "DoubleRec", "Milvus", "RedDiamond Studio", "Astana TV", "Никитин", "КТК", "D2Lab", "НСТ", "DoubleRec", "Black Street Records", "Останкино", "TatamiFilm", "Видеобаза", "Crunchyroll", "Novamedia",
-        "RedRussian1337", "КонтентикOFF", "Creative Sound", "HelloMickey Production", "Пирамида", "CLS Media", "Сонькин", "Мастер Тэйп", "Garsu Pasaulis", "DDV", "IdeaFilm", "Gold Cinema", "Че!", "Нарышкин",
-        "Intra Communications", "OnisFilms", "XDUB Dorama", "Кипарис", "Королёв", "visanti-vasaer", "Готлиб", "Paramount Channel", "СТС", "диктор CDV", "Pazl Voice", "Прямостанов", "Zerzia", "НТВ", "MGM",
-        "Дьяков", "Вольга", "АРК-ТВ Studio", "Дубровин", "МИР", "Netflix", "Jetix", "Кипарис", "RUSCICO", "Seoul Bay", "Филонов", "Махонько", "Строев", "Саня Белый", "Говинда Рага", "Ошурков", "Horror Maker",
-        "Хлопушка", "Хрусталев", "Антонов Николай", "Золотухин", "АрхиАзия", "Попов", "Ultradox", "Мост-Видео", "Альтера Парс", "Огородников", "Твин", "Хабар", "AimaksaLTV", "ТНТ", "FDV", "3df voice",
-        "The Kitchen Russia", "Ульпаней Эльром", "Видеоимпульс", "GoodTime Media", "Alezan", "True Dubbing Studio", "FDV", "Карусель", "Интер", "Contentica", "Мельница", "RealFake", "ИДДК", "Инфо-фильм",
-        "Мьюзик-трейд", "Кирдин | Stalk", "ДиоНиК", "Стасюк", "TV1000", "Hallmark", "Тоникс Медиа", "Бессонов", "Gears Media", "Бахурани", "NewDub", "Cinema Prestige", "Набиев", "New Dream Media", "ТВ3",
-        "Малиновский Сергей", "Superbit", "Кенс Матвей", "LE-Production", "Voiz", "Светла", "Cinema Prestige", "JAM", "LDV", "Videogram", "Индия ТВ", "RedDiamond Studio", "Герусов", "Элегия фильм", "Nastia",
-        "Семыкина Юлия", "Электричка", "Штамп Дмитрий", "Пятница", "Oneinchnales", "Gravi-TV", "D2Lab", "Кинопремьера", "Бусов Глеб", "LE-Production", "1001cinema", "Amazing Dubbing", "Emslie",
-        "1+1", "100 ТВ", "1001 cinema", "2+2", "2х2", "3df voice", "4u2ges", "5 канал", "A. Lazarchuk", "AAA-Sound", "AB-Video", "AdiSound", "ALEKS KV", "AlexFilm", "AlphaProject", "Alternative Production",
-        "Amalgam", "AMC", "Amedia", "AMS", "Andy", "AniLibria", "AniMedia", "Animegroup", "Animereactor", "AnimeSpace Team", "Anistar", "AniUA", "AniWayt", "Anything-group", "AOS",
-        "Arasi project", "ARRU Workshop", "AuraFilm", "AvePremier", "AveTurk", "AXN Sci-Fi", "Azazel", "AzOnFilm", "BadBajo", "BadCatStudio", "BBC Saint-Petersburg", "BD CEE", "Black Street Records",
-        "Bonsai Studio", "Boльгa", "Brain Production", "BraveSound", "BTI Studios", "Bubble Dubbing Company", "Byako Records", "Cactus Team", "Cartoon Network", "CBS Drama", "CDV", "Cinema Prestige",
-        "CinemaSET GROUP", "CinemaTone", "ColdFilm", "Contentica", "CP Digital", "CPIG", "Crunchyroll", "Cuba77", "D1", "D2lab", "datynet", "DDV", "DeadLine", "DeadSno", "DeMon", "den904", "Description",
-        "DexterTV", "Dice", "Discovery", "DniproFilm", "DoubleRec", "DreamRecords", "DVD Classic", "East Dream", "Eladiel", "Elegia", "ELEKTRI4KA", "Elrom", "ELYSIUM", "Epic Team", "eraserhead", "erogg",
-        "Eurochannel", "Extrabit", "F-TRAIN", "Family Fan Edition", "FDV", "FiliZa Studio", "Film Prestige", "FilmGate", "FilmsClub", "FireDub", "Flarrow Films", "Flux-Team", "FocusStudio", "FOX", "Fox Crime",
-        "Fox Russia", "FoxLife", "Foxlight", "Franek Monk", "Gala Voices", "Garsu Pasaulis", "Gears Media", "Gemini", "General Film", "GetSmart", "Gezell Studio", "Gits", "GladiolusTV", "GoldTeam", "Good People",
-        "Goodtime Media", "GoodVideo", "GostFilm", "Gramalant", "Gravi-TV", "GREEN TEA", "GreenРай Studio", "Gremlin Creative Studio", "Hallmark", "HamsterStudio", "HiWay Grope", "Horizon Studio", "hungry_inri",
-        "ICG", "ICTV", "IdeaFilm", "IgVin &amp; Solncekleshka", "ImageArt", "INTERFILM", "Ivnet Cinema", "IНТЕР", "Jakob Bellmann", "JAM", "Janetta", "Jaskier", "JeFerSon", "jept", "JetiX", "Jetvis", "JimmyJ",
-        "KANSAI", "KIHO", "kiitos", "KinoGolos", "Kinomania", "KosharaSerials", "Kолобок", "L0cDoG", "LakeFilms", "LDV", "LE-Production", "LeDoyen", "LevshaFilm", "LeXiKC", "Liga HQ", "Line", "Lisitz",
-        "Lizard Cinema Trade", "Lord32x", "lord666", "LostFilm", "Lucky Production", "Macross", "madrid", "Mallorn Studio", "Marclail", "Max Nabokov", "MC Entertainment", "MCA", "McElroy", "Mega-Anime",
-        "Melodic Voice Studio", "metalrus", "MGM", "MifSnaiper", "Mikail", "Milirina", "MiraiDub", "MOYGOLOS", "MrRose", "MTV", "Murzilka", "MUZOBOZ", "National Geographic", "NemFilm", "Neoclassica", "NEON Studio",
-        "New Dream Media", "NewComers", "NewStation", "NewStudio", "Nice-Media", "Nickelodeon", "No-Future", "NovaFilm", "Novamedia", "Octopus", "Oghra-Brown", "OMSKBIRD", "Onibaku", "OnisFilms", "OpenDub",
-        "OSLIKt", "Ozz TV", "PaDet", "Paramount Comedy", "Paramount Pictures", "Parovoz Production", "PashaUp", "Paul Bunyan", "Pazl Voice", "PCB Translate", "Persona99", "PiratVoice", "Postmodern", "Profix Media",
-        "Project Web Mania", "Prolix", "QTV", "R5", "Radamant", "RainDeath", "RATTLEBOX", "RealFake", "Reanimedia", "Rebel Voice", "RecentFilms", "Red Media", "RedDiamond Studio", "RedDog", "RedRussian1337",
-        "Renegade Team", "RG Paravozik", "RinGo", "RoxMarty", "Rumble", "RUSCICO", "RusFilm", "RussianGuy27", "Saint Sound", "SakuraNight", "Satkur", "Sawyer888", "Sci-Fi Russia", "SDI Media", "Selena", "seqw0",
-        "SesDizi", "SGEV", "Shachiburi", "SHIZA", "ShowJet", "Sky Voices", "SkyeFilmTV", "SmallFilm", "SmallFilm", "SNK-TV", "SnowRecords", "SOFTBOX", "SOLDLUCK2", "Solod", "SomeWax", "Sony Channel", "Sony Turbo",
-        "Sound Film", "SpaceDust", "ssvss", "st.Elrom", "STEPonee", "SunshineStudio", "Superbit", "Suzaku", "sweet couple", "TatamiFilm", "TB5", "TF-AniGroup", "The Kitchen Russia", "The Mike Rec.", "Timecraft",
-        "To4kaTV", "Tori", "Total DVD", "TrainStudio", "Troy", "True Dubbing Studio", "TUMBLER Studio", "turok1990", "TV 1000", "TVShows", "Twister", "Twix", "Tycoon", "Ultradox", "Universal Russia", "VashMax2",
-        "VendettA", "VHS", "VicTeam", "VictoryFilms", "Video-BIZ", "Videogram", "ViruseProject", "visanti-vasaer", "VIZ Media", "VO-production", "Voice Project Studio", "VoicePower", "VSI Moscow", "VulpesVulpes",
-        "Wakanim", "Wayland team", "WestFilm", "WiaDUB", "WVoice", "XL Media", "XvidClub Studio", "zamez", "ZEE TV", "Zendos", "ZM-SHOW", "Zone Studio", "Zone Vision", "Агапов", "Акопян", "Алексеев", "Артемьев",
-        "Багичев", "Бессонов", "Васильев", "Васильцев", "Гаврилов", "Герусов", "Готлиб", "Григорьев", "Дасевич", "Дольский", "Карповский", "Кашкин", "Киреев", "Клюквин", "Костюкевич", "Матвеев", "Михалев", "Мишин",
-        "Мудров", "Пронин", "Савченко", "Смирнов", "Тимофеев", "Толстобров", "Чуев", "Шуваев", "Яковлев", "ААА-sound", "АБыГДе", "Акалит", "Акира", "Альянс", "Амальгама", "АМС", "АнВад", "Анубис", "Anubis", "Арк-ТВ",
-        "АРК-ТВ Studio", "Б. Федоров", "Бибиков", "Бигыч", "Бойков", "Абдулов", "Белов", "Вихров", "Воронцов", "Горчаков", "Данилов", "Дохалов", "Котов", "Кошкин", "Назаров", "Попов", "Рукин", "Рутилов",
-        "Варус Видео", "Васька Куролесов", "Ващенко С.", "Векшин", "Велес", "Весельчак", "Видеоимпульс", "Витя «говорун»", "Войсовер", "Вольга", "Ворон", "Воротилин", "Г. Либергал", "Г. Румянцев", "Гей Кино Гид",
-        "ГКГ", "Глуховский", "Гризли", "Гундос", "Деньщиков", "Есарев", "Нурмухаметов", "Пучков", "Стасюк", "Шадинский", "Штамп", "sf@irat", "Держиморда", "Домашний", "ДТВ", "Дьяконов", "Е. Гаевский", "Е. Гранкин",
-        "Е. Лурье", "Е. Рудой", "Е. Хрусталёв", "ЕА Синема", "Екатеринбург Арт", "Живаго", "Жучков", "З Ранку До Ночі", "Завгородний", "Зебуро", "Зереницын", "И. Еремеев", "И. Клушин", "И. Сафронов", "И. Степанов",
-        "ИГМ", "Игмар", "ИДДК", "Имидж-Арт", "Инис", "Ирэн", "Ист-Вест", "К. Поздняков", "К. Филонов", "К9", "Карапетян", "Кармен Видео", "Карусель", "Квадрат Малевича", "Килька",  "Кипарис", "Королев", "Котова",
-        "Кравец", "Кубик в Кубе", "Кураж-Бамбей", "Л. Володарский", "Лазер Видео", "ЛанселаП", "Лапшин", "Лексикон", "Ленфильм", "Леша Прапорщик", "Лизард", "Люсьена", "Заугаров", "Иванов", "Иванова и П. Пашут",
-        "Латышев", "Ошурков", "Чадов", "Яроцкий", "Максим Логинофф", "Малиновский", "Марченко", "Мастер Тэйп", "Махонько", "Машинский", "Медиа-Комплекс", "Мельница", "Мика Бондарик", "Миняев", "Мительман",
-        "Мост Видео", "Мосфильм", "Муравский", "Мьюзик-трейд", "Н-Кино", "Н. Антонов", "Н. Дроздов", "Н. Золотухин", "Н.Севастьянов seva1988", "Набиев", "Наталья Гурзо", "НЕВА 1", "Невафильм", "НеЗупиняйПродакшн",
-        "Неоклассика", "Несмертельное оружие", "НЛО-TV", "Новий", "Новый диск", "Новый Дубляж", "Новый Канал", "Нота", "НСТ", "НТВ", "НТН", "Оверлорд", "Огородников", "Омикрон", "Гланц", "Карцев", "Морозов",
-        "Прямостанов", "Санаев", "Парадиз", "Пепелац", "Первый канал ОРТ", "Переводман", "Перец", "Петербургский дубляж", "Петербуржец", "Пирамида", "Пифагор", "Позитив-Мультимедиа", "Прайд Продакшн", "Премьер Видео",
-        "Премьер Мультимедиа", "Причудики", "Р. Янкелевич", "Райдо", "Ракурс", "РенТВ", "Россия", "РТР", "Русский дубляж", "Русский Репортаж", "РуФилмс", "Рыжий пес", "С. Визгунов", "С. Дьяков", "С. Казаков",
-        "С. Кузнецов", "С. Кузьмичёв", "С. Лебедев", "С. Макашов", "С. Рябов", "С. Щегольков", "С.Р.И.", "Сolumbia Service", "Самарский", "СВ Студия", "СВ-Дубль", "Светла", "Селена Интернешнл", "Синема Трейд",
-        "Синема УС", "Синта Рурони", "Синхрон", "Советский", "Сокуров", "Солодухин", "Сонотек", "Сонькин", "Союз Видео", "Союзмультфильм", "СПД - Сладкая парочка", "Строев", "СТС", "Студии Суверенного Лепрозория",
-        "Студия «Стартрек»", "KOleso", "Студия Горького", "Студия Колобок", "Студия Пиратского Дубляжа", "Студия Райдо", "Студия Трёх", "Гуртом", "Супербит", "Сыендук", "Так Треба Продакшн", "ТВ XXI век", "ТВ СПб",
-        "ТВ-3", "ТВ6", "ТВИН", "ТВЦ", "ТВЧ 1", "ТНТ", "ТО Друзей", "Толмачев", "Точка Zрения", "Трамвай-фильм", "ТРК", "Уолт Дисней Компани", "Хихидок", "Хлопушка", "Цікава Ідея", "Четыре в квадрате", "Швецов",
-        "Штамп", "Штейн", "Ю. Живов", "Ю. Немахов", "Ю. Сербин", "Ю. Товбин", "Я. Беллманн", "Украинский"
-    };
+        int q = 0;
+        var m = RxDigits.Match(jacQuality?.ToString() ?? string.Empty);
+        if (m.Success) int.TryParse(m.Value, out q);
+
+        // Явное разрешение в названии надёжнее поля парсера: «UHD WEB-DL [H.264/1080p]» парсер считает 2160
+        int explicitQ = 0;
+        foreach (Match em in RxExplicitRes.Matches(name ?? string.Empty))
+        {
+            if (int.TryParse(em.Groups[1].Value, out int v) && v > explicitQ)
+                explicitQ = v;
+        }
+        if (explicitQ > 0)
+            q = explicitQ;
+
+        if (q >= 2160) return "2160p";
+        if (q >= 1080) return "1080p";
+        if (q >= 720) return "720p";
+        if (q > 0) return null; // JacRed определил качество ниже 720p
+
+        if (RxQuality2160.IsMatch(name)) return "2160p";
+        if (RxQuality1080.IsMatch(name)) return "1080p";
+        if (RxQuality720.IsMatch(name)) return "720p";
+        return null;
+    }
+
+    // Пользовательские regex (filter / filter_ignore): компилируются один раз, с таймаутом.
+    // Некорректный regex не роняет запрос: ошибка пишется в консоль один раз, фильтр игнорируется.
+    private static readonly ConcurrentDictionary<string, Regex> UserRegexCache = new();
+
+    private static Regex UserRegex(string pattern, string settingName)
+    {
+        if (string.IsNullOrWhiteSpace(pattern))
+            return null;
+
+        return UserRegexCache.GetOrAdd(pattern, p =>
+        {
+            try
+            {
+                return new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            }
+            catch (ArgumentException ex)
+            {
+                Console.WriteLine($"PIDTOR: некорректный regex в настройке {settingName}: {ex.Message}");
+                return null;
+            }
+        });
+    }
+
+    private static bool SafeIsMatch(Regex rx, string text)
+    {
+        try { return rx.IsMatch(text); }
+        catch (RegexMatchTimeoutException) { return false; }
+    }
+
+    /// <summary>URL-safe base64 без паддинга (+ → -, / → _, без =).</summary>
+    private static string EncodeMagnet(string magnet)
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(magnet))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
 
     [HttpGet, Staticache(manually: true)]
     [Route("lite/pidtorclient")]
     async public Task<ActionResult> Index(string title, string original_title, short year, 
         string original_language, byte serial, short s = -1, bool rjson = false, 
-        string pidtor = null)
+        string pidtor = null, bool checksearch = false)
     {
         try
         {
@@ -120,8 +115,20 @@ public class PiTorClient : BaseOnlineController
             if (NoAccessGroup(init, out string error_msg))
                 return Json(new { accsdb = true, msg = error_msg });
 
+            // checksearch=true — серверный проверочный запрос самого Lampac («работает ли источник»).
+            // Поиск в JacRed/Jackett на нём не запускаем: он выполняется только когда пользователь реально
+            // открывает источник. Так проверка мгновенная, источник не серый и не зависит от скорости индексатора.
+            if (checksearch)
+            {
+                return WarningTpl(title, original_title, serial, s,
+                    "Поиск раздач",
+                    "Выполняется при открытии источника",
+                    "pidtorclient://check");
+            }
+
             const string PluginMarker = "1";
-            if (pidtor != PluginMarker)
+            // Допускаем "1,1" на случай дублирования параметра клиентом
+            if (!(pidtor ?? string.Empty).Split(',').Contains(PluginMarker))
             {
                 return WarningTpl(title, original_title, serial, s,
                     init.msg_no_plugin,
@@ -129,206 +136,422 @@ public class PiTorClient : BaseOnlineController
                     "pidtorclient://install");
             }
 
-            var cache = await InvokeCacheResult<List<Torrent>>(
-                $"pidtorclient:{title}:{original_title}:{year}:{original_language}:{serial}", 
+            // Защита источника: длина запроса ограничена, пустой запрос не отправляем
+            const int MaxQueryLength = 200;
+            if (title?.Length > MaxQueryLength) title = title.Substring(0, MaxQueryLength);
+            if (original_title?.Length > MaxQueryLength) original_title = original_title.Substring(0, MaxQueryLength);
+            if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(original_title))
+                return StatusCode(400);
+
+            // В кэше лежит «сырой» ответ JacRed; фильтры и сортировка применяются при каждом запросе,
+            // поэтому смена настроек (min_sid, размеры и т.д.) действует сразу, без новых запросов к JacRed.
+            // Префикс raw: отделяет записи от кэша прежних версий (там хранился уже отфильтрованный список).
+            // User-Agent клиента Lampa: запрос к API уходит с ним, как при поиске из самой Lampa
+            string userAgent = Request.Headers["User-Agent"].ToString();
+
+            var cache = await InvokeCacheResult<Result[]>(
+                $"pidtorclient:raw:{title}:{original_title}:{year}:{original_language}:{serial}",
                 20, textJson: true, onget: async e =>
             {
-                string uri = $"{init.redapi}/api/v2.0/indexers/all/results?title={HttpUtility.UrlEncode(title)}&title_original={HttpUtility.UrlEncode(original_title)}&year={year}&is_serial={(original_language == "ja" ? 5 : (serial + 1))}&apikey={init.apikey}";
-
-                var root = await Http.Get<RootObject>(uri, timeoutSeconds: 8, textJson: true);
-                if (root?.Results == null || root.Results.Length == 0)
-                    return e.Success(new List<Torrent>());
-
-                var results = root.Results;
-                var torrents = new List<Torrent>(results.Length);
-
-                foreach (var torrent in results)
-                {
-                    string magnet = torrent.MagnetUri;
-                    string name = torrent.Title;
-
-                    if (string.IsNullOrEmpty(magnet) || string.IsNullOrEmpty(name))
-                        continue;
-
-                    if (torrent.Tracker == "selezen")
-                        continue;
-
-                    if (serial == 1 && init.max_serial_size > 0 && torrent.Size > init.max_serial_size)
-                        continue;
-                    if (serial != 1 && init.max_size > 0 && torrent.Size > init.max_size)
-                        continue;
-
-                    string lowerName = name.ToLower();
-
-                    if (init.forceAll || Regex.IsMatch(lowerName, "(4k|uhd)( |\\]|,|$)") || 
-                        name.Contains("2160p") || name.Contains("1080p") || name.Contains("720p"))
-                    {
-                        int sid = torrent.Seeders;
-                        if (sid < init.min_sid) continue;
-
-                        string mediainfo = torrent.info?.sizeName ?? "";
-                        if (!string.IsNullOrEmpty(mediainfo))
-                            mediainfo += " / ";
-
-                        string voicename = string.Empty;
-
-                        var voices = torrent.info.voices;
-                        if (voices != null && voices.Length > 0)
-                        {
-                            var displayVoices = voices.Take(3);
-                            voicename = string.Join(", ", displayVoices);
-                            if (voices.Length > 3)
-                                voicename += $" +{voices.Length - 3}";
-                        }
-
-                        if (string.IsNullOrWhiteSpace(voicename))
-                        {
-                            if (Regex.IsMatch(lowerName, "( дб| d|дубляж)", RegexOptions.IgnoreCase))
-                                voicename += "Дубляж, ";
-                            if (Regex.IsMatch(lowerName, "( ст| пм)", RegexOptions.IgnoreCase))
-                                voicename += "Многоголосый, ";
-                            if (torrent.Tracker.ToLower() == "lostfilm")
-                                voicename += "LostFilm, ";
-                            else if (torrent.Tracker.ToLower() == "toloka")
-                                voicename += "Украинский, ";
-                            else
-                            {
-                                foreach (string v in AllVoices)
-                                {
-                                    if (v.Length > 4 && lowerName.Contains(v.ToLower()))
-                                        voicename += $"{v}, ";
-                                }
-                            }
-                            voicename = Regex.Replace(voicename, ", +$", "");
-                        }
-
-                        if (init.emptyVoice == false && string.IsNullOrEmpty(voicename))
-                            continue;
-
-                        if (Regex.IsMatch(name, "HDR10", RegexOptions.IgnoreCase) || Regex.IsMatch(name, "10-?bit", RegexOptions.IgnoreCase))
-                            mediainfo += " HDR10 ";
-                        else if (Regex.IsMatch(name, "HDR", RegexOptions.IgnoreCase))
-                            mediainfo += " HDR ";
-                        else
-                            mediainfo += " SDR ";
-
-                        if (Regex.IsMatch(name, "HEVC", RegexOptions.IgnoreCase) || Regex.IsMatch(name, "H.265", RegexOptions.IgnoreCase))
-                            mediainfo += " / H.265 ";
-                        if (Regex.IsMatch(name, "Dolby Vision", RegexOptions.IgnoreCase))
-                            mediainfo += " / Dolby Vision ";
-
-                        string tr = "";
-                        var match = Regex.Match(magnet, "(&|\\?)tr=([^&\\?]+)");
-                        while (match.Success)
-                        {
-                            string t = match.Groups[2].Value.ToLowerAndTrim();
-                            if (!string.IsNullOrEmpty(t))
-                                tr += t.Contains("/") || t.Contains(":") ? $"&tr={HttpUtility.UrlEncode(t)}" : $"&tr={t}";
-                            match = match.NextMatch();
-                        }
-                        if (!string.IsNullOrEmpty(tr)) tr = tr.Remove(0, 1);
-
-                        if (!string.IsNullOrEmpty(init.filter) && !Regex.IsMatch($"{name}:{voicename}", init.filter, RegexOptions.IgnoreCase))
-                            continue;
-                        if (!string.IsNullOrEmpty(init.filter_ignore) && Regex.IsMatch($"{name}:{voicename}", init.filter_ignore, RegexOptions.IgnoreCase))
-                            continue;
-
-                        torrents.Add(new Torrent(name, voicename, magnet, sid, tr,
-                            name.Contains("2160p") ? "2160p" : name.Contains("1080p") ? "1080p" : "720p",
-                            torrent.Size ?? 0, mediainfo, torrent));
-                    }
-                }
-
-                var movies = torrents
-                    .OrderByDescending(i => i.voice.Contains("Дубляж"))
-                    .ThenByDescending(i => !string.IsNullOrEmpty(i.voice))
-                    .ThenByDescending(i => i.magnet.Contains("&tr="));
-
-                movies = init.sort == "size" ? movies.ThenByDescending(i => i.size) :
-                         init.sort == "sid" ? movies.ThenByDescending(i => i.sid) :
-                         movies.ThenByDescending(i => i.torrent.PublishDate);
-
-                return e.Success(movies.ToList());
+                var results = await FetchAsync(init, title, original_title, year, original_language, serial, userAgent);
+                return results == null ? e.Fail("jacred") : e.Success(results);
             });
 
-            return ContentTpl(cache, () =>
-            {
-                var torrents = cache.Value;
-                string en_title = HttpUtility.UrlEncode(title);
-                string en_original_title = HttpUtility.UrlEncode(original_title);
+            if (!cache.IsSuccess)
+                return OnError(cache.ErrorMsg);
 
-                if (serial == 1)
-                {
-                    if (s == -1)
-                    {
-                        var seasons = new HashSet<short>();
-                        string quality = torrents.FirstOrDefault(i => 
-                            Regex.IsMatch(i.name, "(4k|uhd)( |\\]|,|$)", RegexOptions.IgnoreCase) || 
-                            i.name.Contains("2160p"))?.name != null ? "2160p" : 
-                            torrents.FirstOrDefault(i => i.name.Contains("1080p"))?.name != null ? "1080p" : "720p";
-                        
-                        var tpl = new SeasonTpl(quality: quality);
-                        foreach (var t in torrents)
-                        {
-                            if (t.torrent?.info?.seasons == null || t.torrent.info.seasons.Length == 0)
-                                continue;
-                            foreach (var item in t.torrent.info.seasons)
-                                seasons.Add(item);
-                        }
-                        foreach (int season in seasons.OrderBy(i => i))
-                        {
-                            tpl.Append($"{season} сезон",
-                                $"{host}/lite/pidtorclient?rjson={rjson}&title={en_title}&original_title={en_original_title}&year={year}&original_language={original_language}&serial=1&s={season}",
-                                season);
-                        }
-                        return tpl;
-                    }
-                    else
-                    {
-                        var mtpl = new MovieTpl(title, original_title);
-                        foreach (var torrent in torrents)
-                        {
-                            if (torrent?.torrent?.info?.seasons == null || torrent.torrent.info.seasons.Length == 0)
-                                continue;
-                            if (!torrent.torrent.info.seasons.Contains(s))
-                                continue;
+            var torrents = FilterAndSort(init, cache.Value, title, original_title, serial);
 
-                            string encodedMagnet = Convert.ToBase64String(Encoding.UTF8.GetBytes(torrent.magnet));
-                            var seasonList = torrent.torrent.info.seasons.OrderBy(i => i);
-                            string seasonStr = "Сезон " + string.Join(",", seasonList);
-                            string title_line = $"{seasonStr}";
-                            if (!string.IsNullOrEmpty(torrent.voice))
-                                title_line += $" | {torrent.voice}";
-                            title_line += $" | {torrent.name}";
-
-                            string info = "";
-                            if (torrent.torrent.PublishDate != default)
-                                info += $"{torrent.torrent.PublishDate:dd.MM.yyyy} | ";
-                            info += $"{torrent.quality} | {torrent.mediainfo} | S:{torrent.sid}";
-
-                            mtpl.Append(title_line, $"pidtor://{encodedMagnet}?s={s}", voice_name: info, quality: "0");
-                        }
-                        return mtpl;
-                    }
-                }
-                else
-                {
-                    var mtpl = new MovieTpl(title, original_title);
-                    foreach (var torrent in torrents)
-                    {
-                        string encodedMagnet = Convert.ToBase64String(Encoding.UTF8.GetBytes(torrent.magnet));
-                        mtpl.Append(torrent.voice, $"pidtor://{encodedMagnet}",
-                            voice_name: $"{torrent.quality} / {torrent.mediainfo} / {torrent.sid}",
-                            quality: torrent.quality.Replace("p", ""));
-                    }
-                    return mtpl;
-                }
-            });
+            return ContentTpl(BuildTpl(torrents, title, original_title, year, original_language, serial, s, rjson));
+        }
+        catch (OperationCanceledException)
+        {
+            // Клиент закрыл запрос — это не сбой модуля
+            return StatusCode(499);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"PIDTOR FATAL: {ex}");
-            return StatusCode(500, ex.Message);
+            return StatusCode(500, "pidtorclient: внутренняя ошибка, подробности в логе Lampac");
+        }
+    }
+
+    private const int SearchTimeoutSeconds = 8;
+
+    /// <summary>Запрос к JacRed/Jackett без фильтрации. null — сбой (не кэшируется).</summary>
+    private static async Task<Result[]> FetchAsync(PidTorClientSettings init, string title, string original_title,
+        short year, string original_language, byte serial, string userAgent)
+    {
+        // Запрос повторяет поиск самой Lampa: apikey, Query, title, title_original, year, is_serial, Category[]
+        // (Query у Lampa — оригинальное название, а при его отсутствии русское)
+        string query = !string.IsNullOrWhiteSpace(original_title) ? original_title : title;
+        string category = (serial == 1 ? "5000" : "2000") + (original_language == "ja" ? ",5070" : "");
+
+        string uri = $"{init.redapi}/api/v2.0/indexers/all/results?apikey={Uri.EscapeDataString(init.apikey ?? string.Empty)}" +
+                     $"&Query={Uri.EscapeDataString(query ?? string.Empty)}" +
+                     $"&title={Uri.EscapeDataString(title ?? string.Empty)}" +
+                     $"&title_original={Uri.EscapeDataString(original_title ?? string.Empty)}" +
+                     $"&year={(year > 0 ? year.ToString() : "0000")}" +
+                     $"&is_serial={(original_language == "ja" ? 5 : (serial + 1))}" +
+                     $"&Category[]={category}";
+
+        // User-Agent клиента Lampa; если его нет, Lampac использует стандартный
+        var headers = string.IsNullOrWhiteSpace(userAgent) ? null : new List<HeadersModel> { new HeadersModel("user-agent", userAgent) };
+
+        int timeout = init.search_timeout > 0 ? init.search_timeout : SearchTimeoutSeconds;
+
+        // Прокси по настройкам модуля (useproxy / globalnameproxy / proxy); при useproxy=false — прямое соединение
+        var proxyManager = new ProxyManager("pidtorclient", init);
+
+        var root = await Http.Get<RootObject>(uri, timeoutSeconds: timeout, headers: headers, textJson: true, proxy: proxyManager.Get());
+
+        // Сбой JacRed (таймаут/ошибка) не кэшируем как «пустой результат»
+        if (root == null)
+        {
+            // Причину Http.Get не отдаёт (таймаут, HTTP-ошибка или неожиданный формат JSON); подробности есть в логе
+            // Lampac при включённом serilog. Адрес пишем без параметров, чтобы в консоль не попал apikey
+            Console.WriteLine($"PIDTOR: источник {init.redapi} не вернул разбираемый ответ");
+            proxyManager.Refresh(); // после нескольких ошибок подряд Lampac переключит прокси
+            return null;
+        }
+
+        proxyManager.Success();
+        return root.Results ?? Array.Empty<Result>();
+    }
+
+    private static readonly Regex RxSizeName = new(@"^\s*(\d+(?:[.,]\d+)?)\s*([A-Za-zА-Яа-я]+)", RegexOptions.Compiled);
+
+    /// <summary>Лимит размера в байтах из настройки в ГБ (1 ГБ = 1024^3 байт); 0 — без ограничения.</summary>
+    private static long LimitBytes(double gb)
+        => gb > 0 ? (long)(gb * 1024d * 1024d * 1024d) : 0;
+
+    /// <summary>Размер раздачи в байтах: Size из JacRed, иначе из info.sizeName («12.4 GB»). 0 — размер неизвестен.</summary>
+    private static long ResolveSize(Result torrent)
+    {
+        if (torrent.Size > 0)
+            return torrent.Size.Value;
+
+        var m = RxSizeName.Match(torrent.info?.sizeName ?? string.Empty);
+        if (!m.Success)
+            return 0;
+
+        if (!double.TryParse(m.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+            return 0;
+
+        double multiplier = m.Groups[2].Value.ToLowerInvariant() switch
+        {
+            "tb" or "tib" or "тб" => 1024d * 1024d * 1024d * 1024d,
+            "gb" or "gib" or "гб" => 1024d * 1024d * 1024d,
+            "mb" or "mib" or "мб" => 1024d * 1024d,
+            "kb" or "kib" or "кб" => 1024d,
+            _ => 0
+        };
+
+        return multiplier > 0 ? (long)(value * multiplier) : 0;
+    }
+
+    private static readonly HashSet<string> VoiceTypes = new(StringComparer.OrdinalIgnoreCase)
+        { "Дубляж", "DVO", "MVO", "AVO", "LVO", "VO" };
+    private static readonly HashSet<string> VoiceLangs = new(StringComparer.OrdinalIgnoreCase)
+        { "RUS", "ENG", "UKR", "BLR", "JPN", "KOR", "CHN", "FRA", "GER", "DEU", "SPA", "ITA" };
+
+    /// <summary>
+    /// info.voices для списка: DUB → «Дубляж», мусор («TV») отбрасывается, дубли склеиваются
+    /// (HDRezka + HDRezka Studio → HDRezka Studio). Порядок: тип, студии, языки; до трёх и «+N».
+    /// Так «Дубляж» попадает в сортировку, а студии не вытесняются кодами языков.
+    /// </summary>
+    private static string FormatVoices(string[] voices, out bool hasTypeOrStudio)
+    {
+        var types = new List<string>();
+        var studios = new List<string>();
+        var langs = new List<string>();
+
+        foreach (var raw in voices)
+        {
+            string v = (raw ?? string.Empty).Trim();
+            if (v.Length == 0 || v.Equals("TV", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (v.Equals("DUB", StringComparison.OrdinalIgnoreCase))
+                v = "Дубляж";
+
+            var target = VoiceTypes.Contains(v) ? types : VoiceLangs.Contains(v) ? langs : studios;
+            if (!target.Contains(v, StringComparer.OrdinalIgnoreCase))
+                target.Add(v);
+        }
+
+        studios = studios.Where(a => !studios.Any(b => b.Length > a.Length &&
+            b.StartsWith(a + " ", StringComparison.OrdinalIgnoreCase))).ToList();
+
+        hasTypeOrStudio = types.Count > 0 || studios.Count > 0;
+
+        var all = types.Concat(studios).Concat(langs).ToList();
+        if (all.Count == 0)
+            return string.Empty;
+
+        string result = string.Join(", ", all.Take(3));
+        if (all.Count > 3)
+            result += $" +{all.Count - 3}";
+        return result;
+    }
+
+    // Клиент Lampa (Online/plugin.js): если вторая строка короче 30 символов, он добавляет в неё слоган фильма.
+    // Короткую строку добиваем неразрывными пробелами (в интерфейсе их не видно); длиннее 60 он обрезает сам.
+    private const int InfoMinLength = 30;
+
+    private static string PadInfo(string line)
+        => line.Length < InfoMinLength ? line + new string('\u00A0', InfoMinLength - line.Length) : line;
+
+    private const int InfoMaxLength = 60;
+
+    // Пометки озвучки в названии раздачи — только отдельными словами: « ст» не должно срабатывать на «Стэнтон»,
+    // « d» — на «DV 8.1» или «DoMiNo». «дубляж» ищем и внутри слова («Продубляж»)
+    private static readonly Regex RxDubTag = new(@"(?<![\p{L}\d])(дб|d)(?![\p{L}\d])|дубляж", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex RxMultiTag = new(@"(?<![\p{L}\d])(ст|пм)(?![\p{L}\d])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex RxQualityToken = new(@"(?<=\d)p", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Lampa (Online/plugin.js, parseJsonDate): если у фильма в подписи пункта есть «\d+p» (1080p, 720p),
+    /// плагин подменяет подпись названием фильма, а сам текст уходит в плашку качества внизу карточки.
+    /// Заменяем латинскую «p» после цифры на кириллическую «р»: выглядит так же, но регулярка плагина не срабатывает.
+    /// </summary>
+    private static string SafeLine(string text)
+        => RxQualityToken.Replace(text ?? string.Empty, m => m.Value == "P" ? "\u0420" : "\u0440");
+
+    /// <summary>
+    /// Вторая строка пункта списка (voice_name): трекер | [дата раздачи (сериалы)] | [качество] | размер и видео.
+    /// Сиды не выводятся: Lampa считает отметку «просмотрено» от voice_name, и меняющееся число сидов её сбрасывало бы.
+    /// Трекер идёт первым, по нему видно язык раздачи (rutracker, noname-club — русский, toloka — украинский).
+    /// Длина держится в пределах 30..60 символов: Lampa обрезает всё после 60-го символа, поэтому при нехватке места
+    /// отбрасывается дата раздачи (у сериалов), затем метки видео: 10-bit, H.265, «Dolby Vision» → «DV».
+    /// </summary>
+    private static string InfoLine(Torrent torrent, bool serial)
+    {
+        string sep = serial ? " | " : " / ";
+        string tracker = (torrent.torrent?.Tracker ?? string.Empty).Trim().ToLowerInvariant();
+        string media = (torrent.mediainfo ?? string.Empty).Trim(' ', '/');
+        string date = serial && torrent.torrent != null && torrent.torrent.PublishDate != default
+            ? torrent.torrent.PublishDate.ToString("dd.MM.yyyy")
+            : null;
+
+        string Compose(bool withDate, bool withQuality)
+        {
+            var parts = new List<string>();
+            if (tracker.Length > 0) parts.Add(tracker);
+            if (withDate && date != null) parts.Add(date);
+            if (withQuality && !string.IsNullOrEmpty(torrent.quality)) parts.Add(torrent.quality);
+            if (media.Length > 0) parts.Add(media);
+            return string.Join(sep, parts);
+        }
+
+        string line = Compose(true, true);
+        if (line.Length > InfoMaxLength) line = Compose(false, true);
+
+        // Всё ещё длиннее 60 — последовательно сокращаем необязательные метки видео
+        foreach (var (oldText, newText) in new[] { (" / 10-bit", ""), (" / H.265", ""), ("Dolby Vision", "DV") })
+        {
+            if (line.Length <= InfoMaxLength) break;
+            media = media.Replace(oldText, newText);
+            line = Compose(false, true);
+        }
+
+        return PadInfo(line);
+    }
+
+    /// <summary>Фильтры и сортировка. Выполняются при каждом запросе поверх кэша сырого ответа.</summary>
+    private static List<Torrent> FilterAndSort(PidTorClientSettings init, Result[] results, string title,
+        string original_title, byte serial)
+    {
+        var torrents = new List<Torrent>(results.Length);
+
+        // Если лимит включён, раздачи с неизвестным размером считаются неподходящими
+        long maxBytes = serial == 1
+            ? LimitBytes(init.max_serial_size_gb)
+            : LimitBytes(init.max_size_gb);
+
+        foreach (var torrent in results)
+        {
+            string magnet = torrent.MagnetUri;
+            string name = torrent.Title;
+
+            if (string.IsNullOrEmpty(magnet) || string.IsNullOrEmpty(name))
+                continue;
+
+            long size = ResolveSize(torrent);
+            if (maxBytes > 0 && (size <= 0 || size > maxBytes))
+                continue;
+
+            string lowerName = name.ToLowerInvariant();
+            string trackerLower = (torrent.Tracker ?? string.Empty).ToLowerInvariant();
+            string detectedQuality = DetectQuality(name, torrent.info?.quality);
+
+            if (init.forceAll || detectedQuality != null)
+            {
+                int sid = torrent.Seeders ?? 0;
+
+                int minSid = init.min_sid;
+                if (init.fresh_days > 0 && torrent.PublishDate != default &&
+                    (DateTime.UtcNow - torrent.PublishDate).TotalDays <= init.fresh_days)
+                    minSid = Math.Min(minSid, init.min_sid_fresh);
+
+                if (sid < minSid) continue;
+
+                string mediainfo = torrent.info?.sizeName ?? "";
+                if (!string.IsNullOrEmpty(mediainfo))
+                    mediainfo += " / ";
+
+                string voicename = string.Empty;
+                bool voiceKnown = false;
+                bool hasVoice = false;
+
+                var voices = torrent.info?.voices;
+                if (voices != null && voices.Length > 0)
+                {
+                    voicename = FormatVoices(voices, out voiceKnown);
+                    hasVoice = voiceKnown;
+                }
+
+                // JacRed не назвал ни тип озвучки, ни студию (пусто или одни языки — RUS, UKR, ENG):
+                // ищем по названию раздачи и трекеру и ставим найденное перед языками
+                bool tolokaWithLangs = trackerLower == "toloka" && voicename.Length > 0;
+                if (!voiceKnown && !tolokaWithLangs)
+                {
+                    string detected = string.Empty;
+                    if (RxDubTag.IsMatch(lowerName))
+                        detected += "Дубляж, ";
+                    if (RxMultiTag.IsMatch(lowerName))
+                        detected += "Многоголосый, ";
+                    if (trackerLower == "lostfilm")
+                        detected += "LostFilm, ";
+                    else if (trackerLower == "toloka")
+                        detected += "Украинский, ";
+                    else
+                        detected += VoiceDetector.Find(name, title, original_title);
+                    detected = Regex.Replace(detected, ", +$", "");
+
+                    if (detected.Length > 0)
+                    {
+                        voicename = voicename.Length > 0 ? $"{detected}, {voicename}" : detected;
+                        // «Украинский» по трекеру — это язык, а не озвучка
+                        hasVoice = detected.Split(", ").Any(x => x != "Украинский");
+                    }
+                }
+
+                if (init.emptyVoice == false && string.IsNullOrEmpty(voicename))
+                    continue;
+
+                bool hdr10 = RxHdr10.IsMatch(name);
+                bool hdr = hdr10 || RxHdr.IsMatch(name) ||
+                           string.Equals(torrent.info?.videotype, "hdr", StringComparison.OrdinalIgnoreCase);
+                bool dolby = RxDolby.IsMatch(name);
+
+                var videoParts = new List<string>();
+                if (hdr10) videoParts.Add("HDR10");
+                else if (hdr) videoParts.Add("HDR");
+                else if (!dolby) videoParts.Add("SDR");
+                if (RxHevc.IsMatch(name)) videoParts.Add("H.265");
+                if (dolby) videoParts.Add("Dolby Vision");
+                if (!hdr && RxBit10.IsMatch(name)) videoParts.Add("10-bit");
+
+                mediainfo += string.Join(" / ", videoParts);
+
+                string filterText = $"{name}:{voicename}";
+
+                var filterRx = UserRegex(init.filter, "filter");
+                if (filterRx != null && !SafeIsMatch(filterRx, filterText))
+                    continue;
+
+                var ignoreRx = UserRegex(init.filter_ignore, "filter_ignore");
+                if (ignoreRx != null && SafeIsMatch(ignoreRx, filterText))
+                    continue;
+
+                torrents.Add(new Torrent(name, voicename, hasVoice, magnet, sid,
+                    detectedQuality ?? "480p",
+                    size, mediainfo, torrent));
+            }
+        }
+
+        // Сначала дубляж, затем раздачи с названной озвучкой (тип или студия; одни языки RUS/UKR/ENG не считаются),
+        // внутри групп — по настройке sort. Наличие трекеров в magnet на порядок не влияет: ссылки Jackett/IndexBridge
+        // не magnet, и они бы всегда проигрывали.
+        var movies = torrents
+            .OrderByDescending(i => i.voice.Contains("Дубляж"))
+            .ThenByDescending(i => i.hasVoice);
+
+        movies = init.sort == "size" ? movies.ThenByDescending(i => i.size) :
+                 init.sort == "sid" ? movies.ThenByDescending(i => i.sid) :
+                 movies.ThenByDescending(i => i.torrent.PublishDate);
+
+        return movies.ToList();
+    }
+
+    private ITplResult BuildTpl(List<Torrent> torrents, string title, string original_title, short year,
+        string original_language, byte serial, short s, bool rjson)
+    {
+        string en_title = HttpUtility.UrlEncode(title);
+        string en_original_title = HttpUtility.UrlEncode(original_title);
+
+        if (serial == 1)
+        {
+            if (s == -1)
+            {
+                var seasons = new HashSet<short>();
+                string quality = torrents.Any(i => i.quality == "2160p") ? "2160p" :
+                    torrents.Any(i => i.quality == "1080p") ? "1080p" : "720p";
+                
+                var tpl = new SeasonTpl(quality: quality);
+                foreach (var t in torrents)
+                {
+                    if (t.torrent?.info?.seasons == null || t.torrent.info.seasons.Length == 0)
+                        continue;
+                    foreach (var item in t.torrent.info.seasons)
+                        seasons.Add(item);
+                }
+                foreach (int season in seasons.OrderBy(i => i))
+                {
+                    tpl.Append($"{season} сезон",
+                        $"{host}/lite/pidtorclient?rjson={rjson}&title={en_title}&original_title={en_original_title}&year={year}&original_language={original_language}&serial=1&s={season}",
+                        season);
+                }
+                return tpl;
+            }
+            else
+            {
+                var mtpl = new MovieTpl(title, original_title);
+                foreach (var torrent in torrents)
+                {
+                    if (torrent?.torrent?.info?.seasons == null || torrent.torrent.info.seasons.Length == 0)
+                        continue;
+                    if (!torrent.torrent.info.seasons.Contains(s))
+                        continue;
+
+                    string encodedMagnet = EncodeMagnet(torrent.magnet);
+                    var seasonList = torrent.torrent.info.seasons.OrderBy(i => i);
+                    string seasonStr = "Сезон " + string.Join(",", seasonList);
+                    string title_line = $"{seasonStr}";
+                    // Нет озвучки — вместо неё название раздачи
+                    title_line += $" | {SafeLine(string.IsNullOrWhiteSpace(torrent.voice) ? torrent.name : torrent.voice)}";
+
+                    mtpl.Append(title_line, $"pidtor://{encodedMagnet}?s={s}",
+                        voice_name: InfoLine(torrent, serial: true), quality: "0");
+                }
+                return mtpl;
+            }
+        }
+        else
+        {
+            var mtpl = new MovieTpl(title, original_title);
+            foreach (var torrent in torrents)
+            {
+                string encodedMagnet = EncodeMagnet(torrent.magnet);
+                // Озвучка не определилась — вместо неё название раздачи (заодно подпись не пустая:
+                // MovieTpl молча пропускает пункты с пустой подписью)
+                string voiceLine = SafeLine(string.IsNullOrWhiteSpace(torrent.voice) ? torrent.name : torrent.voice);
+                mtpl.Append(voiceLine, $"pidtor://{encodedMagnet}",
+                    voice_name: InfoLine(torrent, serial: false),
+                    quality: torrent.quality.Replace("p", ""));
+            }
+            return mtpl;
         }
     }
 
@@ -337,195 +560,18 @@ public class PiTorClient : BaseOnlineController
     [Route("pidtor-client.js")]
     public ActionResult Plugin()
     {
-        string js = @"(function init() {
-    'use strict';
-    
-    var originalPlay = null;
-    var isPidTorPlaying = false;
-    
-    if (typeof Lampa !== 'undefined' && Lampa.Listener) {
-        Lampa.Listener.follow('request_before', function(e) {
-            if (!e.params || typeof e.params.url !== 'string') return;
-            if (e.params.url.indexOf('/lite/pidtorclient') === -1) return;
-            e.params.url = Lampa.Utils.addUrlComponent(e.params.url, 'pidtor=1');
+        var init = ModInit.conf;
+
+        // Сообщения из init.conf; JsonSerializer сам экранирует строки для JS
+        string msg = JsonSerializer.Serialize(new
+        {
+            noPlugin = init?.msg_no_plugin,
+            noPluginDesc = init?.msg_no_plugin_desc,
+            noTorrserver = init?.msg_no_torrserver,
+            noTorrserverDesc = init?.msg_no_torrserver_desc
         });
-    }
-    
-    if (typeof Lampa !== 'undefined' && Lampa.Player && Lampa.Player.play && Lampa.Torserver) {
-        if (Lampa.Player.play.toString().indexOf('pidtor://') === -1) {
-            originalPlay = Lampa.Player.play;
-            
-            Lampa.Player.play = function(data) {
-                var url = data && data.url;
-                
-                if (url && url.indexOf('pidtor://') === 0) {
-                    if (url === 'pidtorclient://install') {
-                        Lampa.Noty.show('Установите плагин PidTorClient и настройте TorrServer');
-                        return;
-                    }
-                    
-                    if (url === 'pidtorclient://settings') {
-                        Lampa.Noty.show('Проверьте настройки TorrServer в приложении');
-                        return;
-                    }
-                    
-                    if (isPidTorPlaying) return;
-                    
-                    var useLink = Lampa.Storage.get('torrserver_use_link', 'one');
-                    var tsUrl = '';
-                    
-                    if (useLink === 'two') {
-                        tsUrl = Lampa.Storage.get('torrserver_url_two', '');
-                        if (!tsUrl) {
-                            Lampa.Noty.show('Дополнительный TorrServer не настроен');
-                            return;
-                        }
-                    } else {
-                        tsUrl = Lampa.Storage.get('torrserver_url', '');
-                        if (!tsUrl) {
-                            Lampa.Noty.show('TorrServer не настроен');
-                            return;
-                        }
-                    }
-                    
-                    if (tsUrl.indexOf('http') !== 0) {
-                        tsUrl = window.location.protocol + '//' + tsUrl;
-                    }
-                    
-                    isPidTorPlaying = true;
-                    
-                    Lampa.Loading.start(function() {
-                        isPidTorPlaying = false;
-                        Lampa.Loading.stop();
-                    }, 'Загрузка торрента...');
-                    
-                    try {
-                        var parts = url.replace('pidtor://', '').split('?s=');
-                        var magnet = atob(parts[0]);
-                        var season = parts[1] ? parseInt(parts[1]) : null;
-                        
-                        var savedTimeline = data.timeline;
-                        var savedCard = data.card;
-                        var savedTitle = data.title;
-                        
-                        var tsAuth = Lampa.Storage.get('torrserver_auth', 'false');
-                        var tsLogin = Lampa.Storage.get('torrserver_login', '');
-                        var tsPassword = Lampa.Storage.get('torrserver_password', '');
-                        
-                        var headers = {};
-                        if ((tsAuth === 'true' || tsAuth === true) && tsLogin && tsPassword) {
-                            headers['Authorization'] = 'Basic ' + btoa(tsLogin + ':' + tsPassword);
-                        }
-                        
-                        Lampa.Loading.setText('Добавление торрента...');
-                        
-                        fetch(tsUrl + '/torrents', {
-                            method: 'POST',
-                            headers: headers,
-                            body: JSON.stringify({
-                                action: 'add',
-                                link: magnet,
-                                title: '[LAMPA] ' + (savedTitle || ''),
-                                poster: '',
-                                save_to_db: false
-                            })
-                        })
-                        .then(function(r) { return r.json(); })
-                        .then(function(json) {
-                            if (!json || !json.hash) {
-                                Lampa.Loading.stop();
-                                Lampa.Noty.show('Ошибка добавления торрента');
-                                isPidTorPlaying = false;
-                                return;
-                            }
-                            
-                            if (season) {
-                                Lampa.Loading.stop();
-                                Lampa.Torrent.open(json.hash, savedCard || {
-                                    title: savedTitle,
-                                    name: savedTitle
-                                });
-                                setTimeout(function() {
-                                    isPidTorPlaying = false;
-                                }, 1000);
-                            } else {
-                                Lampa.Loading.setText('Индексация торрента...');
-                                
-                                var retry = 0;
-                                function tryGetFiles() {
-                                    fetch(tsUrl + '/torrents', {
-                                        method: 'POST',
-                                        headers: headers,
-                                        body: JSON.stringify({action: 'get', hash: json.hash})
-                                    })
-                                    .then(function(r) { return r.json(); })
-                                    .then(function(f) {
-                                        if (f.file_stats && f.file_stats.length > 0) {
-                                            var ve = ['mkv','mp4','avi','m2ts','mov','wmv','flv','webm'];
-                                            var vf = f.file_stats.filter(function(x) {
-                                                return ve.indexOf(x.path.split('.').pop().toLowerCase()) >= 0;
-                                            });
-                                            
-                                            if (vf.length === 0) vf = [f.file_stats[0]];
-                                            var videoFile = vf.sort(function(a,b) { return b.length - a.length; })[0];
-                                            
-                                            Lampa.Loading.stop();
-                                            
-                                            originalPlay.call(Lampa.Player, {
-                                                url: Lampa.Torserver.stream(videoFile.path, json.hash, videoFile.id),
-                                                title: savedTitle || videoFile.path,
-                                                timeline: savedTimeline,
-                                                card: savedCard,
-                                                torrent_hash: json.hash
-                                            });
-                                            
-                                            setTimeout(function() {
-                                                isPidTorPlaying = false;
-                                            }, 1000);
-                                        } else if (retry < 15) {
-                                            retry++;
-                                            Lampa.Loading.setText('Индексация... (' + retry + '/15)');
-                                            setTimeout(tryGetFiles, 1000);
-                                        } else {
-                                            Lampa.Loading.stop();
-                                            Lampa.Noty.show('Не удалось получить файлы торрента');
-                                            isPidTorPlaying = false;
-                                        }
-                                    })
-                                    .catch(function() {
-                                        if (retry < 15) {
-                                            retry++;
-                                            setTimeout(tryGetFiles, 1000);
-                                        } else {
-                                            Lampa.Loading.stop();
-                                            Lampa.Noty.show('TorrServer не отвечает');
-                                            isPidTorPlaying = false;
-                                        }
-                                    });
-                                }
-                                setTimeout(tryGetFiles, 500);
-                            }
-                        })
-                        .catch(function() {
-                            Lampa.Loading.stop();
-                            Lampa.Noty.show('TorrServer недоступен');
-                            isPidTorPlaying = false;
-                        });
-                    } catch(e) {
-                        Lampa.Loading.stop();
-                        Lampa.Noty.show('Ошибка: ' + e.message);
-                        isPidTorPlaying = false;
-                    }
-                    return;
-                }
-                
-                return originalPlay.call(this, data);
-            };
-        }
-    } else {
-        setTimeout(init, 50);
-    }
-})();";
+
+        string js = PluginScript.Source.Replace("__PIDTOR_MSG__", msg);
 
         return Content(js, "application/javascript; charset=utf-8");
     }

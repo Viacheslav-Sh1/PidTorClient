@@ -4,6 +4,8 @@
   "tree": [
     "Controller.cs",
     "Model.cs",
-    "ModInit.cs"
+    "ModInit.cs",
+    "Plugin.cs",
+    "Voices.cs"
   ]
 }

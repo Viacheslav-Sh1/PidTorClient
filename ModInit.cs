@@ -33,23 +33,24 @@ public class ModInit : IModuleLoaded, IModuleOnline
 
         return new List<ModuleOnlineItem>()
         {
-            new(md, "pidtorclient", "PidTor Client")
+            new(md, "pidtorclient", conf.displayname ?? "PidTor Client")
         };
     }
 
     public void Loaded(InitspaceModel baseconf)
     {
         modpath = baseconf.path;
-        CoreInit.conf.online.with_search.Add("pidtorclient");
+        if (!CoreInit.conf.online.with_search.Contains("pidtorclient"))
+            CoreInit.conf.online.with_search.Add("pidtorclient");
+
         updateConf();
         EventListener.UpdateInitFile += updateConf;
-        EventListener.OnlineApiQuality += onlineApiQuality;
     }
 
     public void Dispose()
     {
         EventListener.UpdateInitFile -= updateConf;
-        EventListener.OnlineApiQuality -= onlineApiQuality;
+        CoreInit.conf.online.with_search.Remove("pidtorclient");
     }
 
 void updateConf()
@@ -58,7 +59,9 @@ void updateConf()
     {
         enable = true,
         displayindex = 552,
-        min_sid = 20,
+        min_sid = 10,
+        fresh_days = 7,
+        min_sid_fresh = 5,
         emptyVoice = true,
         redapi = "https://jac.red",
         apikey = "",
@@ -68,9 +71,4 @@ void updateConf()
         msg_no_torrserver_desc = "Проверьте настройки TorrServer в приложении"
     });
 }
-
-    string onlineApiQuality(EventOnlineApiQuality e)
-    {
-        return e.balanser == "pidtorclient" ? " ~ 2160p" : null;
-    }
 }
