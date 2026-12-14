@@ -1,3 +1,11 @@
+// PidTorClient - Lampac module: torrent search via JacRed and playback via TorrServer
+// Copyright (C) 2026 Viacheslav-Sh1
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// This program is free software: you can redistribute it and/or modify it under the terms of
+// the GNU Affero General Public License as published by the Free Software Foundation, either
+// version 3 of the License, or (at your option) any later version. It is distributed WITHOUT ANY
+// WARRANTY. See the LICENSE file or <https://www.gnu.org/licenses/>.
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
